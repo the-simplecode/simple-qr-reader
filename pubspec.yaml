@@ -1,9 +1,9 @@
-name: min_qr
-description: Minimal QR & Barcode Scanner
+name: qr_pro
+description: QR Pro - Modern QR & Barcode Scanner
 publish_to: 'none'
 
 environment:
-  sdk: '^3.0.0'  # or '^3.10.0' if you're on latest Flutter
+  sdk: '^3.10.0'  # Latest Flutter version for Material Design 3
 
 dependencies:
   flutter:
@@ -11,6 +11,9 @@ dependencies:
   mobile_scanner: ^5.2.3
   vibration: ^2.0.0
   permission_handler: ^11.0.0
+  # Material Design 3 dependencies
+  flutter_color: ^2.1.0
+  flutter_svg: ^2.0.0
 
 flutter:
   uses-material-design: true
@@ -18,6 +21,8 @@ flutter:
 
 dev_dependencies:
   flutter_launcher_icons: ^0.13.1
+  flutter_test:
+    sdk: flutter
 
 flutter_icons:
   android: true
