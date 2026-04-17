@@ -63,44 +63,54 @@ class _ScannerScreenState extends State<ScannerScreen>
       _hasPermission = status.isGranted;
       _isLoading = false;
     });
+  }
 
-    if (!status.isGranted && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Camera permission required')),
-      );
-    }
+  // 🔊 SOUND + ⚡ VIBRATION TOGETHER
+  Future<void> _feedback() async {
+    // sound (system beep)
+    SystemSound.play(SystemSoundType.alert);
+
+    // vibration (safe)
+    try {
+      if (await Vibration.hasVibrator() ?? false) {
+        Vibration.vibrate(pattern: [0, 80, 40, 80]);
+      }
+    } catch (_) {}
   }
 
   void _onDetect(BarcodeCapture capture) async {
     if (!_isScanning) return;
 
     final barcode = capture.barcodes.first;
+    final value = barcode.rawValue;
 
-    // ✅ Handle invalid scan
-    if (barcode.rawValue == null || barcode.rawValue!.trim().isEmpty) {
-      return; // silently ignore invalid scans
+    // ❌ Handle invalid scan gracefully
+    if (value == null || value.trim().isEmpty) {
+      return;
     }
 
-    final value = barcode.rawValue!.trim();
+    final cleanValue = value.trim();
 
     setState(() {
-      _scannedValue = value;
+      _scannedValue = cleanValue;
       _isScanning = false;
-      _history.insert(0, value);
+      _history.insert(0, cleanValue);
     });
 
     await _controller.stop();
 
-    await Clipboard.setData(ClipboardData(text: value));
+    // 📋 clipboard
+    await Clipboard.setData(ClipboardData(text: cleanValue));
 
-    if (await Vibration.hasVibrator() ?? false) {
-      Vibration.vibrate(duration: 120);
-    }
+    // ⚡ + 🔊 synced feedback
+    await _feedback();
 
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Copied"),
-                 duration: Duration(milliseconds: 300),),
+        const SnackBar(
+          content: Text("Copied to clipboard"),
+          duration: Duration(milliseconds: 800),
+        ),
       );
     }
   }
@@ -127,68 +137,68 @@ class _ScannerScreenState extends State<ScannerScreen>
       child: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : !_hasPermission
-              ? Center(
-                  child: ElevatedButton(
-                    onPressed: _requestCameraPermission,
-                    child: const Text('Grant Camera Permission'),
+          ? Center(
+              child: ElevatedButton(
+                onPressed: _requestCameraPermission,
+                child: const Text("Grant Camera Permission"),
+              ),
+            )
+          : Stack(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: MobileScanner(
+                    controller: _controller,
+                    onDetect: _onDetect,
                   ),
-                )
-              : Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: MobileScanner(
-                        controller: _controller,
-                        onDetect: _onDetect,
-                      ),
-                    ),
-
-                    /// Dark overlay
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.4),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                    ),
-
-                    /// Scan box
-                    Center(
-                      child: Container(
-                        width: 250,
-                        height: 250,
-                        decoration: BoxDecoration(
-                          border: Border.all(color: Colors.white, width: 2),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-
-                    /// Laser animation
-                    if (_isScanning)
-                      AnimatedBuilder(
-                        animation: _scanAnimation,
-                        builder: (context, child) {
-                          return Positioned(
-                            top: 35 + _scanAnimation.value,
-                            left: MediaQuery.of(context).size.width / 2 - 125,
-                            child: Container(
-                              width: 250,
-                              height: 2,
-                              decoration: const BoxDecoration(
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Colors.transparent,
-                                    Colors.greenAccent,
-                                    Colors.transparent,
-                                  ],
-                                ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                  ],
                 ),
+
+                /// dark overlay
+                Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0x80000000), // ~50% black opacity
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+
+                /// scan box
+                Center(
+                  child: Container(
+                    width: 250,
+                    height: 250,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.white, width: 2),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+
+                /// animated laser
+                if (_isScanning)
+                  AnimatedBuilder(
+                    animation: _scanAnimation,
+                    builder: (context, child) {
+                      return Positioned(
+                        top: 35 + _scanAnimation.value,
+                        left: MediaQuery.of(context).size.width / 2 - 125,
+                        child: Container(
+                          width: 250,
+                          height: 2,
+                          decoration: const BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Colors.transparent,
+                                Colors.greenAccent,
+                                Colors.transparent,
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
     );
   }
 
@@ -199,16 +209,9 @@ class _ScannerScreenState extends State<ScannerScreen>
       children: [
         const Icon(Icons.check_circle, color: Colors.green, size: 60),
         const SizedBox(height: 10),
-        Text(
-          _scannedValue ?? '',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 18),
-        ),
+        Text(_scannedValue ?? '', textAlign: TextAlign.center),
         const SizedBox(height: 10),
-        ElevatedButton(
-          onPressed: _scanAgain,
-          child: const Text("Scan Again"),
-        ),
+        ElevatedButton(onPressed: _scanAgain, child: const Text("Scan Again")),
       ],
     );
   }
@@ -232,8 +235,10 @@ class _ScannerScreenState extends State<ScannerScreen>
             onTap: () async {
               await Clipboard.setData(ClipboardData(text: item));
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text("Copied"),
-                 duration: Duration(milliseconds: 300),),
+                const SnackBar(
+                  content: Text("Copied"),
+                  duration: Duration(milliseconds: 700),
+                ),
               );
             },
           );
