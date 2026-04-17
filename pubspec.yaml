@@ -1,0 +1,24 @@
+name: min_qr
+description: Minimal QR & Barcode Scanner
+publish_to: 'none'
+
+environment:
+  sdk: '^3.0.0'  # or '^3.10.0' if you're on latest Flutter
+
+dependencies:
+  flutter:
+    sdk: flutter
+  mobile_scanner: ^5.2.3
+  vibration: ^2.0.0
+  permission_handler: ^11.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true
+
+dev_dependencies:
+  flutter_launcher_icons: ^0.13.1
+
+flutter_icons:
+  android: true
+  image_path: "assets/icon.png"
