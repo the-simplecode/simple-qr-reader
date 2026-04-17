@@ -10,6 +10,7 @@ void main() {
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return const MaterialApp(
@@ -21,55 +22,86 @@ class MyApp extends StatelessWidget {
 
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key});
+
   @override
   State<ScannerScreen> createState() => _ScannerScreenState();
 }
 
-class _ScannerScreenState extends State<ScannerScreen> {
-  MobileScannerController _controller = MobileScannerController();
+class _ScannerScreenState extends State<ScannerScreen>
+    with SingleTickerProviderStateMixin {
+  final MobileScannerController _controller = MobileScannerController();
+
   String? _scannedValue;
   bool _isScanning = true;
-  final List<String> _history = [];
-  Key _scannerKey = UniqueKey();
   bool _hasPermission = false;
+  bool _isLoading = true;
+
+  final List<String> _history = [];
+
+  late AnimationController _animationController;
+  late Animation<double> _scanAnimation;
+
   @override
   void initState() {
     super.initState();
     _requestCameraPermission();
+
+    _animationController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 2),
+    )..repeat(reverse: true);
+
+    _scanAnimation = Tween<double>(begin: 0, end: 250).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
+    );
   }
 
   Future<void> _requestCameraPermission() async {
     final status = await Permission.camera.request();
+
     setState(() {
       _hasPermission = status.isGranted;
+      _isLoading = false;
     });
+
     if (!status.isGranted && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Camera permission is required')),
+        const SnackBar(content: Text('Camera permission required')),
       );
     }
   }
 
   void _onDetect(BarcodeCapture capture) async {
     if (!_isScanning) return;
+
     final barcode = capture.barcodes.first;
-    final String? value = barcode.rawValue;
-    if (value != null) {
-      setState(() {
-        _scannedValue = value;
-        _isScanning = false;
-        _history.insert(0, value);
-      });
-      await _controller.stop();
-      await Clipboard.setData(ClipboardData(text: value));
-      if (await Vibration.hasVibrator() ?? false) {
-        Vibration.vibrate(duration: 100);
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Copied to clipboard')),
-        );
-      }
+
+    // ✅ Handle invalid scan
+    if (barcode.rawValue == null || barcode.rawValue!.trim().isEmpty) {
+      return; // silently ignore invalid scans
+    }
+
+    final value = barcode.rawValue!.trim();
+
+    setState(() {
+      _scannedValue = value;
+      _isScanning = false;
+      _history.insert(0, value);
+    });
+
+    await _controller.stop();
+
+    await Clipboard.setData(ClipboardData(text: value));
+
+    if (await Vibration.hasVibrator() ?? false) {
+      Vibration.vibrate(duration: 120);
+    }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Copied"),
+                 duration: Duration(milliseconds: 300),),
+      );
     }
   }
 
@@ -77,159 +109,135 @@ class _ScannerScreenState extends State<ScannerScreen> {
     setState(() {
       _scannedValue = null;
       _isScanning = true;
-      _scannerKey = UniqueKey();
-      _controller.dispose();
-      _controller = MobileScannerController();
     });
+    _controller.start();
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _animationController.dispose();
     super.dispose();
+  }
+
+  Widget _buildScanner() {
+    return Container(
+      height: 320,
+      margin: const EdgeInsets.all(16),
+      child: _isLoading
+          ? const Center(child: CircularProgressIndicator())
+          : !_hasPermission
+              ? Center(
+                  child: ElevatedButton(
+                    onPressed: _requestCameraPermission,
+                    child: const Text('Grant Camera Permission'),
+                  ),
+                )
+              : Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: MobileScanner(
+                        controller: _controller,
+                        onDetect: _onDetect,
+                      ),
+                    ),
+
+                    /// Dark overlay
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.4),
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+
+                    /// Scan box
+                    Center(
+                      child: Container(
+                        width: 250,
+                        height: 250,
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.white, width: 2),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+
+                    /// Laser animation
+                    if (_isScanning)
+                      AnimatedBuilder(
+                        animation: _scanAnimation,
+                        builder: (context, child) {
+                          return Positioned(
+                            top: 35 + _scanAnimation.value,
+                            left: MediaQuery.of(context).size.width / 2 - 125,
+                            child: Container(
+                              width: 250,
+                              height: 2,
+                              decoration: const BoxDecoration(
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.greenAccent,
+                                    Colors.transparent,
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                ),
+    );
+  }
+
+  Widget _buildResult() {
+    if (_isScanning) return const SizedBox();
+
+    return Column(
+      children: [
+        const Icon(Icons.check_circle, color: Colors.green, size: 60),
+        const SizedBox(height: 10),
+        Text(
+          _scannedValue ?? '',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 18),
+        ),
+        const SizedBox(height: 10),
+        ElevatedButton(
+          onPressed: _scanAgain,
+          child: const Text("Scan Again"),
+        ),
+      ],
+    );
   }
 
   Widget _buildHistory() {
     if (_history.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(16),
-        child: Text('No history yet'),
+        child: Text("No history yet"),
       );
     }
+
     return Expanded(
       child: ListView.builder(
         itemCount: _history.length,
-        itemBuilder: (context, index) {
-          final item = _history[index];
-          return Card(
-            margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: ListTile(
-              leading: const Icon(Icons.text_snippet),
-              title: Text(
-                item,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: item));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Copied from history')),
-                );
-              },
-            ),
+        itemBuilder: (_, i) {
+          final item = _history[i];
+          return ListTile(
+            leading: const Icon(Icons.history),
+            title: Text(item),
+            onTap: () async {
+              await Clipboard.setData(ClipboardData(text: item));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text("Copied"),
+                 duration: Duration(milliseconds: 300),),
+              );
+            },
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildScannerBox() {
-    return Container(
-      height: 300,
-      margin: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [Colors.blue.shade50, Colors.white],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-        border: Border.all(
-          color: Colors.blue.shade200,
-          width: 2,
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.blue.shade100,
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: !_hasPermission
-          ? Center(
-              child: ElevatedButton(
-                onPressed: _requestCameraPermission,
-                child: const Text('Grant Camera Permission'),
-              ),
-            )
-          : _isScanning
-              ? ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: MobileScanner(
-                    key: _scannerKey,
-                    controller: _controller,
-                    onDetect: _onDetect,
-                  ),
-                )
-              : Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.qr_code_scanner,
-                          size: 60,
-                          color: Colors.blue,
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          _scannedValue ?? '',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-    );
-  }
-
-  Widget _buildScanButton() {
-    if (_isScanning) return const SizedBox();
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: ElevatedButton(
-        onPressed: _scanAgain,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.blue.shade700,
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: const Text(
-          'Scan Again',
-          style: TextStyle(fontSize: 16, color: Colors.white),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHistoryHeader() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const Text(
-            'History',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          if (_history.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              onPressed: () {
-                setState(() {
-                  _history.clear();
-                });
-              },
-            ),
-        ],
       ),
     );
   }
@@ -238,15 +246,15 @@ class _ScannerScreenState extends State<ScannerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('QR & Barcode Scanner'),
-        backgroundColor: Colors.blue.shade700,
+        title: const Text("Scanner Pro"),
+        backgroundColor: Colors.black,
       ),
       body: Column(
         children: [
-          _buildScannerBox(),
-          _buildScanButton(),
-          const Divider(height: 32),
-          _buildHistoryHeader(),
+          _buildScanner(),
+          _buildResult(),
+          const Divider(),
+          const Text("History", style: TextStyle(fontSize: 18)),
           _buildHistory(),
         ],
       ),
